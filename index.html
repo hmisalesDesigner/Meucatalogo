@@ -2993,6 +2993,22 @@ function setSeriesLabel(id, key, btn){
   renderNotes();
 }
 
+// Botão de materiais: só aparece quando a série tem material importado.
+// (o botão existia no HTML mas ficava sempre escondido e com onclick vazio)
+function updateMaterialsButton(s){
+  const matBtn=document.getElementById('detail-materials-btn');
+  if(!matBtn) return;
+  const qtdMat=(s.materials||[]).length;
+  if(qtdMat){
+    matBtn.style.display='';
+    matBtn.textContent=`📎 Materiais (${qtdMat})`;
+    matBtn.onclick=()=>openMaterialsModal(s);
+  } else {
+    matBtn.style.display='none';
+    matBtn.onclick=null;
+  }
+}
+
 function renderDetailMeta(s){
   const meta=[];
   if(s.cat) meta.push(`<span>📂 ${s.cat}</span>`);
@@ -3001,6 +3017,21 @@ function renderDetailMeta(s){
   if(s.seasons) meta.push(`<span>📺 ${s.seasons.length} temporada${s.seasons.length>1?'s':''}</span>`);
   const avg=getAvgRating(s);
   if(avg) meta.push(`<span>${starsHTML(avg,15)} ${avg.toFixed(1)}</span>`);
+
+  // Status dos materiais: verde = pasta já varrida com o importador corrigido
+  // (s.driveFolder fica salvo nesse momento); vermelho = ainda não atualizado.
+  // Fica no driveFolder e não na quantidade de materiais porque um curso pode
+  // legitimamente não ter material nenhum na pasta — e mesmo assim está em dia.
+  const atualizado = !!s.driveFolder;
+  const qtd = (s.materials||[]).length;
+  const dica = atualizado
+    ? (qtd ? `Materiais atualizados — ${qtd} item(ns)` : 'Materiais atualizados — nenhum material nessa pasta')
+    : 'Materiais ainda não atualizados — abra ✏ Editar e use o botão 🔄 Só materiais';
+  meta.push(`<span title="${dica}" style="display:inline-flex;align-items:center;gap:5px;">
+    <span style="width:10px;height:10px;border-radius:50%;background:${atualizado?'#27ae60':'#e74c3c'};box-shadow:0 0 6px ${atualizado?'rgba(39,174,96,0.7)':'rgba(231,76,60,0.7)'};"></span>
+    <span style="font-size:11px;color:var(--text2);">${atualizado?(qtd?`${qtd} material(is)`:'sem materiais'):'materiais pendentes'}</span>
+  </span>`);
+
   document.getElementById('detail-meta').innerHTML=meta.join('');
 }
 
@@ -3218,20 +3249,7 @@ function openDetail(id){
   document.getElementById('detail-fav-btn').textContent=s.fav?'★':'☆';
   document.getElementById('detail-fav-btn').className='fav-btn'+(s.fav?' active':'');
 
-  // Botão de materiais: só aparece quando a série tem material importado.
-  // (o botão existia no HTML mas ficava sempre escondido e com onclick vazio)
-  const matBtn=document.getElementById('detail-materials-btn');
-  if(matBtn){
-    const qtdMat=(s.materials||[]).length;
-    if(qtdMat){
-      matBtn.style.display='';
-      matBtn.textContent=`📎 Materiais (${qtdMat})`;
-      matBtn.onclick=()=>openMaterialsModal(s);
-    } else {
-      matBtn.style.display='none';
-      matBtn.onclick=null;
-    }
-  }
+  updateMaterialsButton(s);
 
   const bannerImg=document.getElementById('detail-banner-img');
   if(s.banner){ bannerImg.src=s.banner; bannerImg.style.display='block'; }
@@ -4844,6 +4862,16 @@ async function importOnlyMaterials(){
       s.materials = r.materials;
       s.driveFolder = url;   // guardado pra próxima atualização ser 1 clique
       saveDB();
+
+      // Atualiza a tela de detalhe por baixo (bolinha vermelha -> verde e o
+      // botão de materiais), sem precisar fechar e reabrir o curso.
+      const detalhe = document.getElementById('detail-modal');
+      if(detalhe && detalhe.classList.contains('open')){
+        renderDetailMeta(s);
+        updateMaterialsButton(s);
+      }
+      renderAll();
+
       const n = r.materials.length;
       setFolderStatus(n
         ? `✅ ${n} material(is) atualizados. Temporadas, aulas e progresso não foram alterados.`
