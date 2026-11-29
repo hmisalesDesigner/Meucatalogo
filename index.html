@@ -1442,10 +1442,11 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
         <!-- Import automático de pasta -->
         <div style="background:rgba(45,90,48,0.1);border:1px solid rgba(45,90,48,0.3);border-radius:8px;padding:12px;margin-bottom:12px;">
           <div style="font-size:12px;font-weight:600;color:var(--accent);margin-bottom:8px;">⚡ Import automático</div>
-          <div style="font-size:11px;color:var(--text2);margin-bottom:8px;">Cole o link de uma pasta do Google Drive ou playlist do YouTube — o site importa as temporadas e episódios automaticamente.</div>
+          <div style="font-size:11px;color:var(--text2);margin-bottom:8px;">Cole o link de uma pasta do Google Drive ou playlist do YouTube — o site importa as temporadas e episódios automaticamente. Em um curso já cadastrado, use <strong>🔄 Só materiais</strong> para buscar apenas PDFs/ZIPs/pastas de apoio sem alterar as aulas já existentes.</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <input class="form-input" id="f-folder-url" placeholder="https://drive.google.com/drive/folders/... ou https://youtube.com/playlist?list=..." style="flex:1;font-size:12px;min-width:200px;">
             <button class="btn btn-primary btn-sm" onclick="importFolderUrl()" id="f-folder-btn">⬇ Importar</button>
+            <button class="btn btn-secondary btn-sm" onclick="importOnlyMaterials()" id="f-materials-btn" style="white-space:nowrap;" title="Busca só os materiais da pasta (PDFs, ZIPs, pastas de apoio) sem mexer nas temporadas, aulas, nomes ou progresso">🔄 Só materiais</button>
             <button class="btn btn-secondary btn-sm" onclick="openTelegramImportModal()" style="white-space:nowrap;">📲 Telegram</button>
           </div>
           <div id="f-folder-status" style="font-size:11px;color:var(--text2);margin-top:6px;display:none;"></div>
@@ -3020,7 +3021,13 @@ function openAddModal(id){
   clearForm();
   if(id){
     const s = DB.series.find(x=>x.id===id);
-    if(s) fillForm(s);
+    if(s){
+      fillForm(s);
+      // Se a pasta do Drive já ficou salva num import anterior, deixa o campo
+      // preenchido — assim atualizar os materiais vira um clique só.
+      const campoPasta = document.getElementById('f-folder-url');
+      if(campoPasta && s.driveFolder) campoPasta.value = s.driveFolder;
+    }
   }
   document.getElementById('add-modal').classList.add('open');
 }
@@ -3029,6 +3036,7 @@ function closeAddModal(){
   editingId=null;
   window._importedMaterials=null;
   window._importedSeasonData=null;
+  window._importedFolderUrl=null;
   const folderUrl=document.getElementById('f-folder-url'); if(folderUrl) folderUrl.value='';
   setFolderStatus(''); tempCoverData=null; tempBannerData=null;
 }
@@ -3150,6 +3158,7 @@ function saveSeries(){
       s.materials = window._importedMaterials;
       window._importedMaterials = null;
     }
+    if(window._importedFolderUrl){ s.driveFolder = window._importedFolderUrl; window._importedFolderUrl = null; }
     showToast('Série atualizada!','success');
   } else {
     const s={
@@ -3184,6 +3193,7 @@ function saveSeries(){
       s.materials = window._importedMaterials;
       window._importedMaterials = null;
     }
+    if(window._importedFolderUrl){ s.driveFolder = window._importedFolderUrl; window._importedFolderUrl = null; }
     showToast('Série adicionada!','success');
   }
   saveDB(); closeAddModal(); renderAll();
@@ -4809,6 +4819,43 @@ async function importFolderUrl(){
   btn.disabled = false;
 }
 
+// Atualiza SÓ os materiais de um curso já cadastrado. Não encosta em temporadas,
+// aulas, nomes de aula, links nem progresso — por isso é seguro rodar em curso
+// antigo (o import completo regravaria epNames/links a partir dos nomes de arquivo).
+async function importOnlyMaterials(){
+  if(!editingId){
+    showToast('Abra um curso já cadastrado (✏ Editar) para atualizar só os materiais.','error');
+    return;
+  }
+  const s = DB.series.find(x=>x.id===editingId);
+  if(!s){ showToast('Curso não encontrado.','error'); return; }
+
+  const campo = document.getElementById('f-folder-url');
+  const url = ((campo && campo.value) || s.driveFolder || '').trim();
+  if(!url){ showToast('Cole o link da pasta do Drive primeiro.','error'); return; }
+  if(!url.includes('drive.google.com')){ showToast('Só funciona com pasta do Google Drive.','error'); return; }
+
+  const btn = document.getElementById('f-materials-btn');
+  if(btn){ btn.textContent='⏳ Buscando...'; btn.disabled=true; }
+  setFolderStatus('Buscando materiais na pasta...','#f0a500');
+  try{
+    const r = await scanDriveFolder(url);
+    if(r){
+      s.materials = r.materials;
+      s.driveFolder = url;   // guardado pra próxima atualização ser 1 clique
+      saveDB();
+      const n = r.materials.length;
+      setFolderStatus(n
+        ? `✅ ${n} material(is) atualizados. Temporadas, aulas e progresso não foram alterados.`
+        : 'Nenhum material encontrado nessa pasta.', n ? '#27ae60' : '#f0a500');
+      if(n) showToast(`${n} material(is) atualizados.`,'success');
+    }
+  }catch(e){
+    setFolderStatus('Erro ao buscar materiais: '+e.message,'#e74c3c');
+  }
+  if(btn){ btn.textContent='🔄 Só materiais'; btn.disabled=false; }
+}
+
 function applyImportedSeasons(seasons, materials){
   if(!seasons.length){ setFolderStatus('Nenhuma temporada encontrada.','#e74c3c'); return; }
 
@@ -4831,6 +4878,15 @@ function applyImportedSeasons(seasons, materials){
 
 // ── Google Drive ──────────────────────────────────────────
 async function importGoogleDriveFolder(url){
+  const r = await scanDriveFolder(url);
+  if(!r) return;
+  window._importedFolderUrl = url;   // guardado na série no saveSeries
+  applyImportedSeasons(r.seasons, r.materials);
+}
+
+// Varre a pasta do Drive e devolve {seasons, materials} sem aplicar nada na tela.
+// Separado do import pra que o "só materiais" reaproveite exatamente a mesma lógica.
+async function scanDriveFolder(url){
   const token = gdriveToken || localStorage.getItem('mc_gdrive_token');
   if(!token){ setFolderStatus('Conecte o Google Drive primeiro em Configurações.','#e74c3c'); return; }
 
@@ -4951,7 +5007,7 @@ async function importGoogleDriveFolder(url){
     }));
   }
 
-  applyImportedSeasons(seasons, materials);
+  return { seasons, materials, folderId };
 }
 
 async function gdrivListFolder(folderId, token){
