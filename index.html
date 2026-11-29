@@ -4899,12 +4899,21 @@ async function importGoogleDriveFolder(url){
           url: `https://drive.google.com/file/d/${v.id}/preview`
         }))
       });
+
+      // PDFs/ZIPs que estão na MESMA pasta dos vídeos (ex: apostila dentro do M1,
+      // arquivos de exercício dentro do M6/M7) também viram material — antes eram
+      // lidos e descartados silenciosamente porque a pasta virava temporada.
+      docs.forEach(d=>materials.push({
+        name: d.name.replace(/\.[^.]+$/,'').trim(),
+        url: `https://drive.google.com/file/d/${d.id}/view`
+      }));
     }
-    // Arquivos soltos na raiz = materiais
-    materials = looseFiles.map(f=>({
+    // Arquivos soltos na raiz = materiais (SOMA na lista, não substitui —
+    // senão apaga os atalhos de pasta e os docs coletados no loop acima)
+    materials = materials.concat(looseFiles.map(f=>({
       name: f.name.replace(/\.[^.]+$/,'').trim(),
       url: `https://drive.google.com/file/d/${f.id}/view`
-    }));
+    })));
   } else {
     // Sem subpastas = todos arquivos são episódios de 1 temporada
     const videos = looseFiles.filter(f=>isVideo(f.name));
