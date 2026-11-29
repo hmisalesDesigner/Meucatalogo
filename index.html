@@ -3208,6 +3208,21 @@ function openDetail(id){
   document.getElementById('detail-fav-btn').textContent=s.fav?'★':'☆';
   document.getElementById('detail-fav-btn').className='fav-btn'+(s.fav?' active':'');
 
+  // Botão de materiais: só aparece quando a série tem material importado.
+  // (o botão existia no HTML mas ficava sempre escondido e com onclick vazio)
+  const matBtn=document.getElementById('detail-materials-btn');
+  if(matBtn){
+    const qtdMat=(s.materials||[]).length;
+    if(qtdMat){
+      matBtn.style.display='';
+      matBtn.textContent=`📎 Materiais (${qtdMat})`;
+      matBtn.onclick=()=>openMaterialsModal(s);
+    } else {
+      matBtn.style.display='none';
+      matBtn.onclick=null;
+    }
+  }
+
   const bannerImg=document.getElementById('detail-banner-img');
   if(s.banner){ bannerImg.src=s.banner; bannerImg.style.display='block'; }
   else bannerImg.style.display='none';
@@ -4972,14 +4987,26 @@ function naturalSort(a, b){
 function openMaterialsModal(s){
   const list = document.getElementById('materials-list');
   if(!list) return;
-  list.innerHTML = (s.materials||[]).map(m=>`
+  list.innerHTML = (s.materials||[]).map(m=>{
+    // O nome é salvo sem extensão, então o tipo vem da URL (pasta vs arquivo)
+    // e, como reforço, de um sufixo que tenha sobrado no próprio nome.
+    const isFolder = /\/drive\/folders\//.test(m.url||'') || /^📁/.test(m.name||'');
+    const nome = (m.name||'').replace(/^📁\s*/,'');
+    const icone = isFolder ? '📁'
+      : /\.pdf$/i.test(nome) ? '📄'
+      : /\.(zip|rar)$/i.test(nome) ? '🗜️'
+      : /\.(docx?|pptx?|xlsx?)$/i.test(nome) ? '📋'
+      : '📎';
+    const legenda = isFolder ? 'Abrir pasta no Google Drive' : 'Clique para abrir';
+    return `
     <a href="${m.url}" target="_blank" style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card);border:1px solid var(--border);border-radius:8px;text-decoration:none;color:var(--text);transition:opacity 0.2s;" onmouseover="this.style.opacity=0.8" onmouseout="this.style.opacity=1">
-      <span style="font-size:20px">${m.name.match(/\.pdf$/i)?'📄':m.name.match(/\.(zip|rar)$/i)?'🗜️':m.name.match(/\.(docx?|pptx?|xlsx?)$/i)?'📋':'📎'}</span>
+      <span style="font-size:20px">${icone}</span>
       <div>
-        <div style="font-size:13px;font-weight:600">${m.name}</div>
-        <div style="font-size:10px;color:var(--text2)">Clique para abrir</div>
+        <div style="font-size:13px;font-weight:600">${nome}</div>
+        <div style="font-size:10px;color:var(--text2)">${legenda}</div>
       </div>
-    </a>`).join('');
+    </a>`;
+  }).join('');
   document.getElementById('materials-modal').classList.add('open');
 }
 
