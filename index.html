@@ -4868,8 +4868,12 @@ async function importGoogleDriveFolder(url){
       const docs = eps.filter(e=>e.mimeType!=='application/vnd.google-apps.folder' && !isVideo(e.name) && isVideoOrDoc(e.name));
       const subSubFolders = eps.filter(e=>e.mimeType==='application/vnd.google-apps.folder');
 
+      // Pasta de material nunca vira temporada, mesmo que tenha vídeo em alguma
+      // subpasta (ex: "0 - Arquivos do curso/videos" com stock footage).
+      const pastaDeMaterial = isMaterialFolder(folder.name);
+
       // Se não tem vídeos diretos mas tem sub-subpastas, buscar recursivamente
-      if(videos.length === 0 && subSubFolders.length > 0){
+      if(videos.length === 0 && subSubFolders.length > 0 && !pastaDeMaterial){
         setFolderStatus(`Buscando em sub-módulos de: ${folder.name}...`,'#f0a500');
         subSubFolders.sort((a,b)=>naturalSort(a.name, b.name));
         for(const ssf of subSubFolders){
@@ -4894,8 +4898,8 @@ async function importGoogleDriveFolder(url){
       videos.sort((a,b)=>naturalSort(a.name, b.name));
       console.log(`Subpasta ${i+1} (${folder.name}): ${videos.length} vídeos`, videos.map(v=>v.name));
 
-      if(videos.length === 0){
-        // Pasta sem vídeos = pasta de materiais
+      if(videos.length === 0 || pastaDeMaterial){
+        // Pasta sem vídeos (ou pasta de material) = vira material, não temporada
         docs.forEach(d=>materials.push({
           name: d.name.replace(/\.[^.]+$/,'').trim(),
           url: `https://drive.google.com/file/d/${d.id}/view`
@@ -4979,6 +4983,16 @@ function cleanEpName(name, fallbackIndex){
 }
 function isVideoOrDoc(name){
   return /\.(mp4|mkv|avi|mov|webm|flv|wmv|m4v|ts|mts|m2ts|pdf|zip|rar|docx?|pptx?|xlsx?)$/i.test(name);
+}
+
+// Pasta de material de apoio (ex: "0 - Arquivos do curso", "00. Material de Apoio").
+// Essas pastas às vezes guardam uma subpasta de vídeos (stock footage, exemplos), e sem
+// isso o importador as transformava numa "temporada" cheia de aulas que não são aulas.
+// A checagem é ancorada no INÍCIO do nome, depois de tirar a numeração: assim
+// "Módulo 7 - BÔNUS, GRUPOS DE SUPORTE & DOWNLOADS" continua sendo temporada normal.
+function isMaterialFolder(name){
+  const limpo = String(name||'').replace(/^[\s\d]*[.\-–)]*\s*/,'').toLowerCase();
+  return /^(arquivos?|materi(al|ais)|anexos?|apoio|recursos|downloads|assets)\b/.test(limpo);
 }
 function naturalSort(a, b){
   return a.localeCompare(b, 'pt-BR', {numeric:true, sensitivity:'base'});
