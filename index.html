@@ -1551,7 +1551,7 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
 // Versão do app — fonte única. Alimenta o selo ao lado do título e a seção "Sobre",
 // pra não acontecer de novo o que aconteceu com o "v2.0": ficar parado no HTML
 // enquanto o app ia mudando.
-const APP_VERSION = '2.6';
+const APP_VERSION = '2.7';
 
 function renderVersao(){
   const selo = document.getElementById('app-version');
@@ -2720,14 +2720,27 @@ function progressColor(p){
 function startAutoScroll(catId){
   const row = document.getElementById(catId);
   if(!row) return;
+  stopAutoScroll(catId); // nunca deixa dois timers na mesma esteira
+  let pausa = 0;         // ciclos de 30ms parado
+  let voltando = 0;      // ciclos restantes para a volta ao início terminar
   autoScrollTimers[catId] = setInterval(()=>{
-    if(!row) return;
     const maxScroll = row.scrollWidth - row.clientWidth;
-    if(row.scrollLeft >= maxScroll-2){
-      row.scrollTo({left:0, behavior:'smooth'});
-    } else {
-      row.scrollBy({left:1.2, behavior:'auto'});
+    if(maxScroll <= 2) return;
+    if(voltando){
+      // não mexe na esteira enquanto a rolagem suave volta, senão ela é cancelada
+      voltando--;
+      if(row.scrollLeft <= 1){ voltando = 0; pausa = 40; }
+      return;
     }
+    if(pausa){
+      if(--pausa === 0 && row.scrollLeft >= maxScroll-2){
+        voltando = 150;
+        row.scrollTo({left:0, behavior:'smooth'});
+      }
+      return;
+    }
+    if(row.scrollLeft >= maxScroll-2) pausa = 50; // ~1,5s no último card
+    else row.scrollBy({left:1.2, behavior:'auto'});
   }, 30);
 }
 
