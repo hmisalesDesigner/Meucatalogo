@@ -3267,11 +3267,30 @@ function openDetail(id){
   const fill=document.getElementById('detail-prog-fill');
   fill.style.width=p+'%'; fill.style.background=pc;
 
-  detailActiveSeason = (s.lastSeason !== undefined && s.lastSeason !== null) ? parseInt(s.lastSeason) : 0;
-  // Garante que não ultrapasse o número de temporadas
-  if(s.seasons && detailActiveSeason >= s.seasons.length) detailActiveSeason = 0;
+  // Abre na temporada em que o usuário realmente está, calculada pelo progresso.
+  // Antes isso vinha de s.lastSeason, que não servia: só era gravado ao clicar numa
+  // aba, era zerado em toda edição, e como a indexação começa em 0 o valor 0 queria
+  // dizer tanto "1ª temporada" quanto "nunca definido" — então caía sempre na 1ª.
+  detailActiveSeason = temporadaAtual(s);
   renderDetailSeasons(s, detailActiveSeason);
   document.getElementById('detail-modal').classList.add('open');
+}
+
+// Índice (base 0) da temporada "atual": a primeira que ainda tem aula por assistir.
+// Com o curso todo assistido, abre na última. Sem temporadas, 0.
+function temporadaAtual(s){
+  const temps = s.seasons || [];
+  if(!temps.length) return 0;
+  const vistas = s.watched || [];
+  let i = 0;
+  for(let t = 0; t < temps.length; t++){
+    const qtd = parseInt(temps[t]) || 0;
+    for(let e = 0; e < qtd; e++){
+      if(!vistas[i + e]) return t;   // achou aula pendente nesta temporada
+    }
+    i += qtd;
+  }
+  return temps.length - 1;           // tudo assistido
 }
 
 function renderDetailSeasons(s, activeSeason){
