@@ -2208,27 +2208,57 @@ function renderMonthWidget(){
   </div>`;
 }
 
+// ---- Sequência de consistência, contada em SEMANAS ----------------------
+// Semana ativa = semana (segunda a domingo) com pelo menos um dia de atividade.
+// Antes era por dias consecutivos, o que não servia pra quem estuda em rajadas:
+// um único dia pulado zerava tudo. Uma função só, usada pelo widget, pelo
+// cut-in de nível e pela Roda de Habilidades, pra não divergirem com o tempo.
+function inicioDaSemana(dt){
+  const x = new Date(dt);
+  const dow = (x.getDay() + 6) % 7;   // 0 = segunda
+  x.setDate(x.getDate() - dow);
+  x.setHours(0,0,0,0);
+  return x;
+}
+
+function semanasAtivas(){
+  const set = new Set();
+  (DB.history||[]).forEach(h=>{
+    if(h.action !== 'watched' && h.action !== 'tempo') return;
+    const p = String(h.date||'').split('/');
+    if(p.length !== 3) return;
+    const d = new Date(+p[2], +p[1]-1, +p[0]);
+    if(isNaN(d.getTime())) return;
+    set.add(inicioDaSemana(d).getTime());
+  });
+  return set;
+}
+
+function sequenciaSemanas(){
+  const ativas = semanasAtivas();
+  if(!ativas.size) return 0;
+  const base = inicioDaSemana(new Date());
+  let seq = 0;
+  for(let i=0;i<520;i++){
+    const w = new Date(base); w.setDate(w.getDate() - 7*i);
+    if(ativas.has(w.getTime())) seq++;
+    else if(i>0) break;   // a semana corrente ainda sem atividade não quebra
+  }
+  return seq;
+}
+
 function renderConsistencyWidget(){
   const wrap = document.getElementById('consistency-widget-wrap');
   if(!wrap) return;
 
-  // Calcular sequência atual
-  const today = new Date();
-  let streak = 0;
-  for(let i=0;i<365;i++){
-    const d = new Date(today); d.setDate(d.getDate()-i);
-    const ds = d.toLocaleDateString('pt-BR');
-    const count = (DB.history||[]).filter(h=>(h.action==='watched'||h.action==='tempo')&&h.date===ds).length;
-    if(count>0) streak++;
-    else if(i>0) break;
-  }
+  const streak = sequenciaSemanas();
 
   const levels = [
     {min:0,  label:'Iniciante',  emoji:'🔰', color:'#2d5a30'},
-    {min:3,  label:'Aprendiz',   emoji:'⬡',  color:'#4ddb6e'},
-    {min:7,  label:'Dedicado',   emoji:'🛡️', color:'#5aab6a'},
-    {min:14, label:'Expert',     emoji:'⚜️', color:'#f0a500'},
-    {min:30, label:'Mestre',     emoji:'🎖️', color:'#f0a500'},
+    {min:2,  label:'Aprendiz',   emoji:'⬡',  color:'#4ddb6e'},
+    {min:4,  label:'Dedicado',   emoji:'🛡️', color:'#5aab6a'},
+    {min:8,  label:'Expert',     emoji:'⚜️', color:'#f0a500'},
+    {min:16, label:'Mestre',     emoji:'🎖️', color:'#f0a500'},
   ];
   const lvl = [...levels].reverse().find(l=>streak>=l.min) || levels[0];
   const nextLvl = levels[levels.indexOf(levels.find(l=>streak<l.min))] || null;
@@ -2246,13 +2276,13 @@ function renderConsistencyWidget(){
       <div>
         <div style="font-size:10.7px;color:#3d7a45;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px;white-space:nowrap">Consistência</div>
         <div style="font-size:14.7px;font-weight:700;color:${lvl.color};line-height:1.2;white-space:nowrap">${lvl.label}</div>
-        <div style="font-size:12px;color:#3d7a45;margin-top:1px;white-space:nowrap">${streak} dia${streak!==1?'s':''} seguidos</div>
+        <div style="font-size:12px;color:#3d7a45;margin-top:1px;white-space:nowrap">${streak} semana${streak!==1?'s':''} seguida${streak!==1?'s':''}</div>
       </div>
     </div>
     <div style="height:2.5px;background:rgba(45,90,48,0.2);border-radius:2px;">
       <div style="height:100%;width:${pct}%;background:${lvl.color};border-radius:2px;transition:width 0.5s"></div>
     </div>
-    <div style="font-size:10px;color:#3d7a45;">${nextLvl?`Próximo: ${nextLvl.label} (${nextLvl.min}d)`:'🏆 Nível máximo!'}</div>
+    <div style="font-size:10px;color:#3d7a45;">${nextLvl?`Próximo: ${nextLvl.label} (${nextLvl.min} sem)`:'🏆 Nível máximo!'}</div>
   </div>`;
 }
 
@@ -4370,7 +4400,8 @@ function showLevelUpCutin(lv, streak){
   document.getElementById('cutin-overlay').style.setProperty('--cutin-color', col);
   document.getElementById('cutin-lv').textContent = 'Lv ' + lv;
   document.getElementById('cutin-name').textContent = name;
-  document.getElementById('cutin-streak').textContent = streak + ' dias seguidos';
+  document.getElementById('cutin-streak').textContent =
+    streak + ' semana' + (streak!==1?'s':'') + ' seguida' + (streak!==1?'s':'');
 
   const wrap = document.getElementById('cutin-badge-wrap');
   if(badgeUrl){
@@ -4405,16 +4436,9 @@ function cutinSVGBadge(col){
 }
 
 function checkConsistencyLevelUp(){
-  const today = new Date();
-  let streak=0;
-  for(let i=0;i<365;i++){
-    const d=new Date(today); d.setDate(d.getDate()-i);
-    const ds=d.toLocaleDateString('pt-BR');
-    const count=(DB.history||[]).filter(h=>(h.action==='watched'||h.action==='tempo')&&h.date===ds).length;
-    if(count>0) streak++;
-    else if(i>0) break;
-  }
-  const levels=[{min:0},{min:3},{min:7},{min:10},{min:14},{min:18},{min:22},{min:26},{min:30},{min:35}];
+  const streak = sequenciaSemanas();
+  // limiares em semanas (antes eram dias: 3,7,10,14,18,22,26,30,35)
+  const levels=[{min:0},{min:2},{min:4},{min:6},{min:8},{min:10},{min:12},{min:16},{min:20},{min:26}];
   const lastShown = parseInt(localStorage.getItem('mc_last_cutin_lv')||'0');
   // Verificar se cruzou algum limiar de nível
   for(let i=levels.length-1;i>=0;i--){
@@ -5599,13 +5623,8 @@ document.addEventListener('visibilitychange', ()=>{ if(document.hidden) saveDB()
     var lv = 0;
     while((lv+1)*(lv+1) <= xp) lv++;
 
-    var streak = 0, today = new Date();
-    for(var i=0;i<365;i++){
-      var d = new Date(today); d.setDate(d.getDate()-i);
-      var ds = d.toLocaleDateString('pt-BR');
-      var count = (DB.history||[]).filter(function(h){ return (h.action==='watched'||h.action==='tempo') && h.date===ds; }).length;
-      if(count>0) streak++; else if(i>0) break;
-    }
+    // mesma regra do widget de consistência (semanas seguidas)
+    var streak = sequenciaSemanas();
     return {xp:xp, lv:lv, streak:streak};
   }
 
@@ -5617,7 +5636,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.hidden) saveDB()
     var stEl = document.getElementById('sw-stat-streak');
     if(lvEl) lvEl.textContent = 'Lv '+gstats.lv;
     if(xpEl) xpEl.textContent = gstats.xp.toLocaleString('pt-BR');
-    if(stEl) stEl.textContent = gstats.streak+' dia'+(gstats.streak!==1?'s':'');
+    if(stEl) stEl.textContent = gstats.streak+' sem'+(gstats.streak!==1?'s':'');
 
     var CATS = swBuildCats();
     var focused = null;
