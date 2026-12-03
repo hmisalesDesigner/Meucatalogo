@@ -142,7 +142,7 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
 .weather-day {
   text-align:center;
   background:rgba(30,64,36,0.35); border:1px solid rgba(45,90,48,0.3);
-  border-radius:7px; padding:5px 7px; min-width:36px;
+  border-radius:7px; padding:5px 7px; min-width:46px;
 }
 .weather-day-name { font-size:9px; color:#3d7a45; margin-bottom:2px; }
 .weather-day-icon { font-size:14px; line-height:1; }
@@ -218,16 +218,23 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
 }
 
 /* MAIN */
-#main { margin-left:var(--sidebar-width); flex:1; min-height:100vh; background:transparent; transition:margin-left 0.3s ease; }
+#main { margin-left:var(--sidebar-width); flex:1; min-width:0; min-height:100vh; background:transparent; transition:margin-left 0.3s ease; }
 
 /* TOP BAR */
 #topbar {
   position:sticky; top:0; z-index:52;
   background:linear-gradient(to bottom,rgba(10,10,18,0.95) 60%,transparent);
-  padding:12px 28px; display:flex; align-items:center; justify-content:space-between;
+  padding:12px 28px; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px;
 }
 .topbar-title { font-size:20px; font-weight:700; }
-.topbar-right { display:flex; align-items:center; gap:12px; }
+.topbar-right { display:flex; align-items:center; gap:12px; justify-self:end; }
+#btn-atualizar {
+  background:var(--card); border:1px solid var(--border); border-radius:20px;
+  padding:6px 14px; font-size:13px; color:var(--text2); cursor:pointer;
+  white-space:nowrap; transition:var(--transition);
+}
+#btn-atualizar:hover { border-color:var(--accent); color:var(--accent); }
+#btn-atualizar:disabled { opacity:0.6; cursor:wait; }
 #theme-toggle {
   width:34px; height:34px; border-radius:50%;
   background:var(--card); border:1px solid var(--border);
@@ -921,6 +928,7 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
     <div class="topbar-right">
       <div class="search-box" onclick="goTo('search-view')">🔍 Pesquisar...</div>
       <button id="theme-toggle" onclick="toggleTheme()" title="Alternar tema">🌙</button>
+      <button id="btn-atualizar" onclick="atualizarApp(this)" title="Carregar a versão mais recente">🔄 Atualizar</button>
     </div>
   </div>
 
@@ -956,11 +964,11 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
         <div class="widget-resizer" id="res-3"></div>
         <div style="width:1px;height:40px;background:rgba(45,90,48,0.3);margin:0 2px;flex-shrink:0;"></div>
         <div class="widget-resizer" id="res-3b"></div>
-        <div id="consistency-widget-wrap" style="flex:0 0 185px;min-width:170px;"></div>
+        <div id="consistency-widget-wrap" style="flex:0 0 225px;min-width:225px;"></div>
         <div class="widget-resizer" id="res-4"></div>
         <div style="width:1px;height:40px;background:rgba(45,90,48,0.3);margin:0 2px;flex-shrink:0;"></div>
         <div class="widget-resizer" id="res-4b"></div>
-        <div id="forecast-widget-wrap" style="flex:0 0 160px;min-width:120px;"></div>
+        <div id="forecast-widget-wrap" style="flex:0 0 215px;min-width:205px;"></div>
         <div class="widget-resizer" id="res-5"></div>
         <div style="width:1px;height:40px;background:rgba(45,90,48,0.3);margin:0 2px;flex-shrink:0;"></div>
         <div class="widget-resizer" id="res-5b"></div>
@@ -1543,7 +1551,7 @@ body.sidebar-collapsed #wallpaper-bg { left:0; }
 // Versão do app — fonte única. Alimenta o selo ao lado do título e a seção "Sobre",
 // pra não acontecer de novo o que aconteceu com o "v2.0": ficar parado no HTML
 // enquanto o app ia mudando.
-const APP_VERSION = '2.5';
+const APP_VERSION = '2.6';
 
 function renderVersao(){
   const selo = document.getElementById('app-version');
@@ -1562,6 +1570,25 @@ let tempBannerData = null;
 let autoScrollTimers = {};
 let heroIndex = 0;
 let heroTimer = null;
+
+// Recarrega buscando o index.html novo, ignorando o cache do GitHub Pages
+async function atualizarApp(btn){
+  btn.disabled = true;
+  btn.textContent = '⏳ Atualizando...';
+  // Se houve alteração nesta sessão, garante que está no Drive antes de recarregar
+  if(gdriveToken && window._driveDebounce){
+    clearTimeout(window._driveDebounce);
+    const salvou = await new Promise(ok=>{ setTimeout(()=>ok(false), 10000); gdriveSave(()=>ok(true)); });
+    if(!salvou){
+      btn.disabled = false;
+      btn.textContent = '🔄 Atualizar';
+      showToast('Não consegui salvar no Drive. Atualização cancelada.','error');
+      return;
+    }
+  }
+  try{ await fetch(location.pathname + location.search, {cache:'reload'}); }catch(e){}
+  location.reload();
+}
 
 // ====================== INIT ======================
 function init(){
